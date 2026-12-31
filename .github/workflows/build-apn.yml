@@ -1,0 +1,53 @@
+name: Build lara APN Enabler (unsigned IPA)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build with Apple xcodebuild on ARM64 Linux (iDroid)
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@main
+        with:
+          prepare-swiftpm: "false"
+          timeout: "3000"
+          command: |
+            set -euo pipefail
+            cd /work/workspace
+            xcodebuild \
+              -project lara.xcodeproj \
+              -target lara \
+              -configuration Release \
+              -sdk iphoneos \
+              SYMROOT=/work/workspace/build/sym \
+              OBJROOT=/work/workspace/build/obj \
+              ARCHS=arm64e ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+              build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="$(find build/sym -maxdepth 2 -type d -name 'lara.app' | head -1)"
+          test -n "$APP"
+          file "$APP/lara"
+          rm -rf Payload APNEnabler-lara-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -SConfig/lara.entitlements Payload/lara.app/lara && echo "ldid entitlements applied" || true
+          fi
+          zip -qry APNEnabler-lara-unsigned.ipa Payload
+          unzip -l APNEnabler-lara-unsigned.ipa | head -20
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: APNEnabler-lara-unsigned-ipa
+          path: APNEnabler-lara-unsigned.ipa
